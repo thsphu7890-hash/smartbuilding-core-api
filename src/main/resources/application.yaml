@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: smartbuilding-core-api
+
+  # Configuration Kết nối Cơ sở dữ liệu MySQL
+  datasource:
+    url: jdbc:mysql://localhost:3306/smart_building_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+    username: root
+    password:  # CHÚ Ý: Điền chính xác mật khẩu MySQL trên máy của anh vào giữa cặp dấu nháy "". Nếu không đặt mật khẩu thì để ""
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  # Configuration Spring Data JPA / Hibernate tự động sinh bảng
+jpa:
+    show-sql: true
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
+        # ĐÃ XÓA DÒNG DIALECT Ở ĐÂY ĐỂ TRÁNH XUNG ĐỘT HIBERNATE 7
+# Configuration cấu hình cổng chạy của Backend server
+server:
+  port: 8080
