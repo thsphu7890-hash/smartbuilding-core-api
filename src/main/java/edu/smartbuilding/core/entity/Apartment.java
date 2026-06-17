@@ -4,6 +4,8 @@ import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.util.List;
 
 @Entity
 @Table(name = "apartments")
@@ -30,5 +32,11 @@ public class Apartment {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "block_id", nullable = false)
+    @JsonIgnoreProperties({"hibernateLazyInitializer", "handler", "apartments"})
     private Block block;
+
+    // --- THÊM ĐOẠN QUAN HỆ NÀY ĐỂ ĐỒNG BỘ VỚI CONTROLLER VÀ HẾT LỖI ĐỎ ---
+    @OneToMany(mappedBy = "apartment", fetch = FetchType.LAZY)
+    @JsonIgnoreProperties({"apartment", "hibernateLazyInitializer", "handler"}) 
+    private List<ResidentProfile> residents;
 }

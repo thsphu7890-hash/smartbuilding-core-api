@@ -2,9 +2,11 @@ package edu.smartbuilding.core.repository;
 
 import edu.smartbuilding.core.entity.UtilityMeter;
 import org.springframework.data.jpa.repository.JpaRepository;
-import java.util.Optional;
+import org.springframework.stereotype.Repository;
+import java.util.List;
 
+@Repository
 public interface UtilityMeterRepository extends JpaRepository<UtilityMeter, Long> {
-    // Lấy chỉ số điện nước đúng kỳ tháng/năm của căn hộ để Backend làm phép trừ tính sản lượng tiêu thụ
-    Optional<UtilityMeter> findByApartmentIdAndMonthAndYear(Long apartmentId, Integer month, Integer year);
+    // Hàm chí mạng dùng để check chống trùng chỉ số chốt theo tháng/năm của từng căn hộ
+    List<UtilityMeter> findByApartmentIdAndMonthAndYear(Long apartmentId, Integer month, Integer year);
 }

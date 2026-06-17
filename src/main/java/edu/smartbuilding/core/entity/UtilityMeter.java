@@ -1,13 +1,12 @@
 package edu.smartbuilding.core.entity;
 
 import jakarta.persistence.*;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-import lombok.AllArgsConstructor;
+import lombok.*;
 
 @Entity
 @Table(name = "utility_meters")
-@Data
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class UtilityMeter {
@@ -34,7 +33,7 @@ public class UtilityMeter {
     @Column(name = "new_water", nullable = false)
     private Integer newWater;
 
-    @ManyToOne(fetch = FetchType.LAZY)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "apartment_id", nullable = false)
     private Apartment apartment;
 }
