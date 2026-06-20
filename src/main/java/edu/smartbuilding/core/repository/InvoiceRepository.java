@@ -2,6 +2,7 @@ package edu.smartbuilding.core.repository;
 
 import edu.smartbuilding.core.entity.Invoice;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -21,4 +22,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     // Tìm kiếm hóa đơn lọc riêng theo năm (Giải quyết lỗi gạch đỏ 2 trong ảnh)
     List<Invoice> findByYear(Integer year);
+
+    long countByMonthAndYearAndStatus(Integer month, Integer year, String status);
+
+    @Query("SELECT SUM(i.totalAmount) FROM Invoice i WHERE i.month = :month AND i.year = :year AND i.status = :status")
+    Double sumTotalAmountByMonthAndYearAndStatus(Integer month, Integer year, String status);
 }

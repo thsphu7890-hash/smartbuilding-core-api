@@ -28,32 +28,47 @@ public class ResidentProfileService {
     }
 
     /**
-     * Đồng bộ phương thức: addResidentToApartment nhận apartmentId từ PathVariable của Controller
+     * Thêm cư dân mới vào căn hộ (Xử lý đặc biệt cho Trẻ em / Thành viên không có CCCD)
      */
     @Transactional
     public ResidentProfile addResidentToApartment(Long apartmentId, ResidentProfile profile) {
-        // 1. Kiểm tra căn hộ có tồn tại không (Ví dụ: Tìm phòng A-101)
+        // 1. Kiểm tra căn hộ có tồn tại không
         Apartment apartment = apartmentRepository.findById(apartmentId)
                 .orElseThrow(() -> new RuntimeException("Căn hộ không tồn tại!"));
         
-        // 2. Chặn trùng chủ hộ: Tối ưu hóa bằng cách gọi trực tiếp xuống Database qua Repository
+        // 2. Chặn trùng chủ hộ và cấu hình định danh pháp lý
         if (Boolean.TRUE.equals(profile.getIsOwner())) {
             residentProfileRepository.findByApartmentIdAndIsOwnerTrue(apartmentId).ifPresent(owner -> {
                 throw new RuntimeException("Lỗi: Căn hộ này đã có chủ hộ đăng ký trên hệ thống (" + owner.getFullName() + ")!");
             });
-            // Nếu là chủ hộ, ép kiểu mối quan hệ là OWNER
             profile.setRelationshipType("OWNER");
+
+            // CHỦ HỘ THÌ BẮT BUỘC PHẢI CÓ CCCD
+            if (profile.getIdentityCard() == null || profile.getIdentityCard().trim().isEmpty()) {
+                throw new RuntimeException("Lỗi: Chủ hộ bắt buộc phải có số Căn cước công dân / Hộ chiếu!");
+            }
         } else {
-            // Nếu là người ở cùng, kiểm tra nếu Frontend không truyền loại quan hệ thì mặc định là ở ghép (STRANGER)
+            // NẾU LÀ THÀNH VIÊN KHÁC (FAMILY, CHILD, STRANGER...)
             if (profile.getRelationshipType() == null || profile.getRelationshipType().trim().isEmpty()) {
                 profile.setRelationshipType("STRANGER");
+            }
+            
+            // Chuẩn hóa chuỗi trống về null để tránh lỗi lỗi ràng buộc UNIQUE trống dưới Database cho Trẻ em/Thành viên
+            if (profile.getIdentityCard() == null || profile.getIdentityCard().trim().isEmpty()) {
+                profile.setIdentityCard(null);
+            }
+            if (profile.getPhoneNumber() == null || profile.getPhoneNumber().trim().isEmpty()) {
+                profile.setPhoneNumber(null);
+            }
+            if (profile.getEmail() == null || profile.getEmail().trim().isEmpty()) {
+                profile.setEmail(null);
             }
         }
 
         // 3. Liên kết cư dân với căn hộ
         profile.setApartment(apartment);
 
-        // 4. Nếu là chủ hộ đầu tiên dọn vào, tự động chuyển trạng thái phòng sang OCCUPIED (Đã có người ở)
+        // 4. Nếu là chủ hộ dọn vào, tự động chuyển trạng thái phòng sang OCCUPIED (Đã có người ở)
         if (Boolean.TRUE.equals(profile.getIsOwner())) {
             apartment.setStatus("OCCUPIED");
             apartmentRepository.save(apartment);
@@ -64,38 +79,58 @@ public class ResidentProfileService {
     }
 
     /**
-     * Bổ sung phương thức: update để xử lý yêu cầu PUT từ Controller
+     * Cập nhật thông tin cư dân (Đồng bộ logic cho phép gỡ bỏ/để trống thông tin định danh của Trẻ em)
      */
     @Transactional
     public ResidentProfile update(Long id, ResidentProfile profileDetails) {
         ResidentProfile existingProfile = residentProfileRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy hồ sơ cư dân cần cập nhật!"));
 
-        // Kiểm tra trùng chủ hộ khi cập nhật thông tin tài khoản cư dân
-        if (Boolean.TRUE.equals(profileDetails.getIsOwner()) && !Boolean.TRUE.equals(existingProfile.getIsOwner())) {
-            residentProfileRepository.findByApartmentIdAndIsOwnerTrue(existingProfile.getApartment().getId()).ifPresent(owner -> {
-                if (!owner.getId().equals(id)) {
-                    throw new RuntimeException("Lỗi: Không thể đổi thành Chủ hộ vì căn hộ này đã có chủ hộ khác là " + owner.getFullName() + "!");
-                }
-            });
+        // Kiểm tra logic Chủ hộ khi cập nhật thay đổi quyền sở hữu
+        if (Boolean.TRUE.equals(profileDetails.getIsOwner())) {
+            // Nếu đổi từ thành viên lên thành chủ hộ -> Check trùng
+            if (!Boolean.TRUE.equals(existingProfile.getIsOwner())) {
+                residentProfileRepository.findByApartmentIdAndIsOwnerTrue(existingProfile.getApartment().getId()).ifPresent(owner -> {
+                    if (!owner.getId().equals(id)) {
+                        throw new RuntimeException("Lỗi: Không thể đổi thành Chủ hộ vì căn hộ này đã có chủ hộ khác là " + owner.getFullName() + "!");
+                    }
+                });
+            }
+            
+            // Chủ hộ sau khi cập nhật bắt buộc phải có CCCD
+            if (profileDetails.getIdentityCard() == null || profileDetails.getIdentityCard().trim().isEmpty()) {
+                throw new RuntimeException("Lỗi: Chủ hộ bắt buộc phải nhập số Căn cước công dân!");
+            }
             existingProfile.setRelationshipType("OWNER");
-        } else if (Boolean.FALSE.equals(profileDetails.getIsOwner())) {
-            // Nếu hạ quyền từ chủ hộ xuống thành thành viên, cập nhật lại phân loại theo request truyền lên
+        } else {
+            // Nếu không phải hoặc hạ quyền xuống thành thành viên thường
             if (profileDetails.getRelationshipType() != null && !profileDetails.getRelationshipType().trim().isEmpty()) {
                 existingProfile.setRelationshipType(profileDetails.getRelationshipType());
             } else {
                 existingProfile.setRelationshipType("STRANGER");
             }
-        } else if (profileDetails.getRelationshipType() != null) {
-            // Cập nhật phân loại ở cùng (FAMILY, FRIEND, STRANGER) khi người đó không phải chủ hộ
-            existingProfile.setRelationshipType(profileDetails.getRelationshipType());
         }
 
+        // Gán dữ liệu cơ bản
         existingProfile.setFullName(profileDetails.getFullName());
-        existingProfile.setEmail(profileDetails.getEmail());
-        existingProfile.setPhoneNumber(profileDetails.getPhoneNumber());
-        existingProfile.setIdentityCard(profileDetails.getIdentityCard());
         existingProfile.setIsOwner(profileDetails.getIsOwner());
+
+        // Chuẩn hóa dữ liệu cập nhật (Nếu thành viên thường hoặc trẻ em xóa bỏ Email/SĐT/CCCD thì ép về null)
+        if (!Boolean.TRUE.equals(profileDetails.getIsOwner())) {
+            existingProfile.setIdentityCard(
+                (profileDetails.getIdentityCard() == null || profileDetails.getIdentityCard().trim().isEmpty()) ? null : profileDetails.getIdentityCard()
+            );
+            existingProfile.setPhoneNumber(
+                (profileDetails.getPhoneNumber() == null || profileDetails.getPhoneNumber().trim().isEmpty()) ? null : profileDetails.getPhoneNumber()
+            );
+            existingProfile.setEmail(
+                (profileDetails.getEmail() == null || profileDetails.getEmail().trim().isEmpty()) ? null : profileDetails.getEmail()
+            );
+        } else {
+            existingProfile.setIdentityCard(profileDetails.getIdentityCard());
+            existingProfile.setPhoneNumber(profileDetails.getPhoneNumber());
+            existingProfile.setEmail(profileDetails.getEmail());
+        }
 
         return residentProfileRepository.save(existingProfile);
     }

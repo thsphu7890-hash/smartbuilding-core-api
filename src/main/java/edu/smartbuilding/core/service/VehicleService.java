@@ -5,8 +5,10 @@ import edu.smartbuilding.core.entity.Apartment;
 import edu.smartbuilding.core.repository.VehicleRepository;
 import edu.smartbuilding.core.repository.ApartmentRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -18,6 +20,10 @@ public class VehicleService {
 
     @Autowired
     private ApartmentRepository apartmentRepository;
+
+    @Autowired
+    @Lazy // Dùng @Lazy để tránh lỗi vòng lặp phụ thuộc (Circular Dependency) giữa Vehicle và Invoice
+    private InvoiceService invoiceService;
 
     public List<Vehicle> getAll() {
         return vehicleRepository.findAll();
@@ -47,26 +53,36 @@ public class VehicleService {
         if (status != null) {
             vehicle.setStatus(status.toUpperCase().trim());
         }
-        return vehicleRepository.save(vehicle);
+        Vehicle savedVehicle = vehicleRepository.save(vehicle);
+
+        // 🔥 TỰ ĐỘNG HÓA 1: Nếu duyệt xe (APPROVED) hoặc từ chối (REJECTED), cập nhật lại tiền vào hóa đơn tháng hiện tại ngay
+        LocalDate now = LocalDate.now();
+        invoiceService.updateVehicleFeeForCurrentMonth(vehicle.getApartment().getId(), now.getMonthValue(), now.getYear());
+
+        return savedVehicle;
     }
 
     @Transactional
     public void delete(Long id) {
-        if (!vehicleRepository.existsById(id)) {
-            throw new RuntimeException("Không tìm thấy phương tiện với ID hệ thống: " + id);
-        }
+        Vehicle vehicle = vehicleRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy phương tiện với ID hệ thống: " + id));
+        
+        Long apartmentId = vehicle.getApartment().getId();
         vehicleRepository.deleteById(id);
+
+        // 🔥 TỰ ĐỘNG HÓA 2: Khi xóa xe, hóa đơn tháng hiện tại phải tự động trừ tiền xe này ra
+        LocalDate now = LocalDate.now();
+        invoiceService.updateVehicleFeeForCurrentMonth(apartmentId, now.getMonthValue(), now.getYear());
     }
 
     /**
-     * 🔥 HÀM HỖ TRỢ TÍNH PHÍ GỬI XE: Dùng cho InvoiceService khi chốt hóa đơn tháng.
-     * Chỉ lấy các xe có trạng thái APPROVED để đảm bảo tính chính xác cho công nợ.
+     * HÀM HỖ TRỢ TÍNH PHÍ GỬI XE: Dùng cho InvoiceService khi chốt hoặc cập nhật hóa đơn.
      */
     public Double calculateTotalVehicleFee(Long apartmentId) {
         List<Vehicle> approvedVehicles = vehicleRepository.findByApartmentIdAndStatus(apartmentId, "APPROVED");
         
         return approvedVehicles.stream()
-                .mapToDouble(v -> "CAR".equalsIgnoreCase(v.getType()) ? 1000000.0 : 100000.0)
+                .mapToDouble(v -> "CAR".equalsIgnoreCase(v.getType()) ? 1200000.0 : 150000.0) // Đồng bộ đơn giá (Ô tô 1.2M, Xe máy 150k)
                 .sum();
     }
 }

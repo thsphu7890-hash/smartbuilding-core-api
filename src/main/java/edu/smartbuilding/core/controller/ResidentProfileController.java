@@ -26,7 +26,7 @@ public class ResidentProfileController {
 
     /**
      * Hàm phụ trợ dẹt hóa Object Entity sang Map cấu trúc phẳng.
-     * ĐÃ XÓA BỎ: relationshipType để đồng bộ 100% dữ liệu xuất ra với DB.
+     * ĐÃ BỔ SUNG LẠI: relationshipType để hỗ trợ phân loại cư dân thường và trẻ em (CHILD) lên Frontend.
      */
     private Map<String, Object> convertToResponseMap(ResidentProfile res) {
         Map<String, Object> map = new LinkedHashMap<>();
@@ -35,10 +35,11 @@ public class ResidentProfileController {
         map.put("email", res.getEmail());
         map.put("phoneNumber", res.getPhoneNumber());
         map.put("identityCard", res.getIdentityCard());
-        map.put("isOwner", res.getIsOwner()); // Chỉ trả ra đúng vai trò cốt lõi: Chủ hộ (true) hoặc Thành viên (false)
+        map.put("isOwner", res.getIsOwner()); // Quyền sở hữu pháp lý (true/false)
+        map.put("relationshipType", res.getRelationshipType()); // Đã trả về phân loại chi tiết (OWNER, CHILD, FAMILY, FRIEND, STRANGER)
         map.put("userId", res.getUser() != null ? res.getUser().getId() : null);
         map.put("apartmentId", res.getApartment() != null ? res.getApartment().getId() : null);
-        map.put("roomNumber", res.getRoomNumber()); // Gọi getter tùy chỉnh nối chuỗi thông tin phòng sạch đẹp
+        map.put("roomNumber", res.getRoomNumber()); // Trả ra số phòng hiển thị
         return map;
     }
 
@@ -72,7 +73,7 @@ public class ResidentProfileController {
 
     /**
      * 3. POST /api/admin/residents/add-to-apartment/{apartmentId}
-     * Nghiệp vụ: Tiếp nhận, thêm mới hồ sơ cư dân vào một căn hộ (Ví dụ: A-101) và tự động cập nhật trạng thái phòng
+     * Nghiệp vụ: Tiếp nhận, thêm mới hồ sơ cư dân vào một căn hộ (Hỗ trợ bỏ qua CCCD/SĐT/Email nếu relationshipType là CHILD)
      */
     @PostMapping("/add-to-apartment/{apartmentId}")
     public ResponseEntity<?> addResident(@PathVariable Long apartmentId, @RequestBody ResidentProfile profile) {
@@ -86,7 +87,7 @@ public class ResidentProfileController {
 
     /**
      * 4. PUT /api/admin/residents/{id}
-     * Nghiệp vụ: Cập nhật thông tin chi tiết của cư dân (Sửa tên, Email, SĐT, CCCD...) kèm kiểm tra logic chống trùng chủ hộ
+     * Nghiệp vụ: Cập nhật thông tin chi tiết của cư dân, tự động chuẩn hóa null cho các trường định danh khi hạ quyền hoặc đổi loại sang trẻ em
      */
     @PutMapping("/{id}")
     public ResponseEntity<?> update(@PathVariable Long id, @RequestBody ResidentProfile profileDetails) {

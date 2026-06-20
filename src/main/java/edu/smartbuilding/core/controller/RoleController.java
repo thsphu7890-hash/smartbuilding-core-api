@@ -27,12 +27,34 @@ public class RoleController {
     private PermissionRepository permissionRepository;
 
     /**
-     * API: Lấy danh sách tất cả vai trò (Roles) kèm theo các quyền hiện tại của vai trò đó
+     * API: Lấy danh sách tất cả vai trò (Roles) kèm quyền hạn ngắn gọn
+     * FIX LỖI: Cấu trúc lại DTO/Map trả về để chặn đứng lỗi vòng lặp vô hạn Jackson JSON
      * Đường dẫn: GET /api/admin/roles
      */
     @GetMapping
     public ResponseEntity<?> getAllRoles() {
-        return ResponseEntity.ok(roleRepository.findAll());
+        List<Role> roles = roleRepository.findAll();
+        
+        List<Map<String, Object>> response = roles.stream().map(role -> {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("id", role.getId());
+            map.put("name", role.getName());
+            map.put("description", role.getDescription());
+            
+            // Lấy danh sách chi tiết các quyền gán cho vai trò này
+            List<Map<String, Object>> perms = role.getPermissions().stream().map(p -> {
+                Map<String, Object> pMap = new LinkedHashMap<>();
+                pMap.put("id", p.getId());
+                pMap.put("name", p.getName());
+                pMap.put("description", p.getDescription());
+                return pMap;
+            }).toList();
+            
+            map.put("permissions", perms);
+            return map;
+        }).toList();
+
+        return ResponseEntity.ok(response);
     }
 
     /**
@@ -43,7 +65,7 @@ public class RoleController {
     public ResponseEntity<?> createRole(@RequestBody Role role) {
         try {
             if (roleRepository.existsByName(role.getName())) {
-                return ResponseEntity.badRequest().body(Map.of("error", "Vai trò này đã tồn tại!"));
+                return ResponseEntity.badRequest().body(Map.of("error", "Vai trò '" + role.getName() + "' đã tồn tại trong hệ thống!"));
             }
             Role saved = roleRepository.save(role);
             return ResponseEntity.ok(saved);
@@ -103,14 +125,13 @@ public class RoleController {
             role.setPermissions(permissionSet);
             Role updatedRole = roleRepository.save(role);
 
-            // 5. Thay vì trả về trả trực tiếp entity gây lỗi vòng lặp Jackson, ta cấu trúc lại kết quả trả về
+            // 5. Cấu trúc lại kết quả trả về an toàn
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("message", "Cập nhật quyền hạn cho vai trò '" + updatedRole.getName() + "' thành công!");
             response.put("roleId", updatedRole.getId());
             response.put("roleName", updatedRole.getName());
             response.put("totalPermissions", permissionSet.size());
             
-            // Trích xuất danh sách tên quyền ngắn gọn để hiển thị trực quan lên Postman
             List<String> assignedPermissionNames = updatedRole.getPermissions().stream()
                     .map(Permission::getName)
                     .toList();
@@ -119,6 +140,29 @@ public class RoleController {
             return ResponseEntity.ok(response);
 
         } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    /**
+     * API TỐI ƯU THÊM: Xóa vai trò (Role) khỏi hệ thống hạ tầng
+     * Đường dẫn: DELETE /api/admin/roles/{id}
+     */
+    @DeleteMapping("/{id}")
+    @Transactional
+    public ResponseEntity<?> deleteRole(@PathVariable Long id) {
+        try {
+            Role role = roleRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Không tìm thấy Vai trò với ID: " + id));
+            
+            // Chặn xóa các vai trò tối cao để tránh sập phân quyền hệ thống
+            if ("ADMIN".equalsIgnoreCase(role.getName()) || "MANAGER".equalsIgnoreCase(role.getName())) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Không được phép xóa vai trò hệ thống cốt lõi!"));
+            }
+
+            roleRepository.delete(role);
+            return ResponseEntity.ok(Map.of("message", "Đã xóa thành công vai trò '" + role.getName() + "' khỏi hệ thống!"));
+        } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
     }
